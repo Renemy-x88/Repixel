@@ -1,0 +1,40 @@
+
+shaders = 3
+
+
+shader0 = ../.repixel/slang/shader-pass1.slang
+filter_linear0 = false
+
+// Размер выходной текстуры (720x480)  
+scale_type0 = absolute
+scale_x0 = 960
+scale_y0 = 320
+//scale_x0 = 640
+//scale_y0 = 213
+
+shader1 = ../.repixel/slang/shader-pass2.slang
+filter_linear1 = false
+scale_type1 = source
+// 480 * 3 = 1440
+scale1 = 3.0
+
+
+shader2 = ../.repixel/slang/shader-pass3.slang
+filter_linear2 = false
+scale_type2 = viewport
+scale2 = 1.0
+
+
+
+uFilterPass1 = "3.000000"
+uFilterPass3 = "0.000000"
+uGausRadius = "0.4000000"
+uContrast = "1.200000"
+uSaturation = "0.000000"
+
+
+
+
+
+
+

@@ -1,7 +1,6 @@
 # Repixel для RetroArch
 
-![Slang](https://shields.io)
-![GLSL](https://shields.io)
+<img src="https://img.shields.io/badge/RetroArch-Slang%20%7C%20GLSL-blue" alt="RetroArch Slang | GLSL">
 
 Реализация многопроходных оптимизированных шейдеров алгоритма субпиксельной реконструкции **Repixel** для **RetroArch** в форматах **Slang** и **GLSL**.
 

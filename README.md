@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/version-v1.0.0-brightgreen" alt="Version v1.0.0">
   <img src="https://img.shields.io/badge/RetroArch-Slang%20%7C%20GLSL-blue" alt="RetroArch Slang | GLSL">
   <img src="https://img.shields.io/badge/PCSX2-preparing%20for%20release-yellow" alt="PCSX2">
-  <img src="https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey" alt="License">
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="License">
 </div>
 
 ---

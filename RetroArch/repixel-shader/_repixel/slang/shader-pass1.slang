@@ -1,0 +1,262 @@
+#version 450
+
+#pragma parameter hPass1 "--- Проход 1 ---" 1.0 1.0 1.0 1.0
+#pragma parameter uFilterPass1 "Фильтрация (NEAREST,LINEAR,CUBIC,MITCHELL,CATMULL)" 0.0 -1.0 3.0 1.0
+
+
+#define cfloat2 vec2
+#define cfloat3 vec3
+#define cfloat4 vec4
+#define cfloat float
+#define cuint uint
+#define cint int
+#define ctex2 sampler2D
+#define cmat4 mat4
+
+
+layout(push_constant) uniform Push
+{
+    cfloat4 SourceSize;
+    cfloat4 OriginalSize;
+    cfloat4 OutputSize;
+    cuint FrameCount;
+
+    cfloat uFilterPass1;
+} params;
+
+
+layout(std140, set = 0, binding = 0) uniform UBO
+{
+    cmat4 MVP;
+} global;
+
+
+#pragma stage vertex
+layout(location = 0) in cfloat4 Position;
+layout(location = 1) in cfloat2 TexCoord;
+layout(location = 0) out cfloat2 vTexCoord;
+
+void main()
+{
+    gl_Position = global.MVP * Position;
+    vTexCoord = TexCoord;
+}
+
+
+#pragma stage fragment
+layout(location = 0) in cfloat2 vTexCoord;
+layout(location = 0) out cfloat4 FragColor;
+layout(set = 0, binding = 2) uniform ctex2 Source;
+
+#define Texture0 Source
+#define readTexture texture
+
+
+// Bilinear interpolation.
+cfloat4 sampleBilinear(ctex2 sourceTexture, cfloat2 texCoord, cfloat2 texSize)
+{
+    texCoord = texCoord * texSize - 0.5;
+
+    cfloat2 fraction = fract(texCoord);
+    texCoord -= fraction;
+
+    cfloat4 coord = (texCoord.xxyy + cfloat2(1.5, 0.5).xyxy) / texSize.xxyy;
+
+    cfloat4 sample00 = readTexture(sourceTexture, coord.yz);
+    cfloat4 sample10 = readTexture(sourceTexture, coord.xz);
+    cfloat4 sample01 = readTexture(sourceTexture, coord.yw);
+    cfloat4 sample11 = readTexture(sourceTexture, coord.xw);
+
+    return mix(
+        mix(sample01, sample11, fraction.x),
+        mix(sample00, sample10, fraction.x),
+        fraction.y
+    );
+}
+
+
+// Cubic interpolation weights.
+cfloat4 cubicWeights(cfloat value)
+{
+    cfloat4 n = cfloat4(1.0, 2.0, 3.0, 4.0) - value;
+    cfloat4 s = n * n * n;
+
+    cfloat x = s.x;
+    cfloat y = s.y - 4.0 * s.x;
+    cfloat z = s.z - 4.0 * s.y + 6.0 * s.x;
+    cfloat w = 6.0 - x - y - z;
+
+    return cfloat4(x, y, z, w);
+}
+
+
+// Bicubic interpolation using the cubic weights above.
+cfloat4 sampleBicubic(ctex2 sourceTexture, cfloat2 texCoord, cfloat2 texSize)
+{
+    cfloat2 invTexSize = 1.0 / texSize;
+
+    texCoord = texCoord * texSize - 0.5;
+
+    cfloat2 fraction = fract(texCoord);
+    texCoord -= fraction;
+
+    cfloat4 xWeights = cubicWeights(fraction.x);
+    cfloat4 yWeights = cubicWeights(fraction.y);
+
+    cfloat4 coord = texCoord.xxyy + cfloat2(-0.5, 1.5).xyxy;
+    cfloat4 weightSum = cfloat4(
+        xWeights.xz + xWeights.yw,
+        yWeights.xz + yWeights.yw
+    );
+    cfloat4 offset = coord + cfloat4(xWeights.yw, yWeights.yw) / weightSum;
+
+    offset *= invTexSize.xxyy;
+
+    cfloat4 sample0 = readTexture(sourceTexture, offset.xz);
+    cfloat4 sample1 = readTexture(sourceTexture, offset.yz);
+    cfloat4 sample2 = readTexture(sourceTexture, offset.xw);
+    cfloat4 sample3 = readTexture(sourceTexture, offset.yw);
+
+    cfloat weightX = weightSum.x / (weightSum.x + weightSum.y);
+    cfloat weightY = weightSum.z / (weightSum.z + weightSum.w);
+
+    return mix(
+        mix(sample3, sample2, weightX),
+        mix(sample1, sample0, weightX),
+        weightY
+    );
+}
+
+
+// Mitchell-Netravali reconstruction kernel (B = 1/3, C = 1/3).
+cfloat mitchellNetravaliKernel(cfloat x)
+{
+    const cfloat B = 1.0 / 3.0;
+    const cfloat C = 1.0 / 3.0;
+
+    x = abs(x);
+
+    cfloat x2 = x * x;
+    cfloat x3 = x2 * x;
+
+    if (x < 1.0) {
+        return (
+            (12.0 - 9.0 * B - 6.0 * C) * x3 +
+            (-18.0 + 12.0 * B + 6.0 * C) * x2 +
+            (6.0 - 2.0 * B)
+        ) / 6.0;
+    }
+
+    if (x < 2.0) {
+        return (
+            (-B - 6.0 * C) * x3 +
+            (6.0 * B + 30.0 * C) * x2 +
+            (-12.0 * B - 48.0 * C) * x +
+            (8.0 * B + 24.0 * C)
+        ) / 6.0;
+    }
+
+    return 0.0;
+}
+
+
+// Bicubic interpolation using the Mitchell-Netravali kernel.
+cfloat4 sampleMitchell(ctex2 sourceTexture, cfloat2 texCoord, cfloat2 texSize)
+{
+    cfloat2 invTexSize = 1.0 / texSize;
+
+    // Convert normalized texture coordinates to pixel coordinates.
+    cfloat2 coord = texCoord * texSize;
+    cfloat2 base = floor(coord - 0.5);
+    cfloat2 fraction = coord - (base + 0.5);
+
+    cfloat4 colorSum = cfloat4(0.0);
+    cfloat weightSum = 0.0;
+
+    // Sample the 4x4 neighborhood.
+    for (cint y = -1; y <= 2; y++) {
+        for (cint x = -1; x <= 2; x++) {
+            cfloat weightX = mitchellNetravaliKernel(cfloat(x) - fraction.x);
+            cfloat weightY = mitchellNetravaliKernel(cfloat(y) - fraction.y);
+            cfloat weight = weightX * weightY;
+
+            cfloat2 samplePos = (base + cfloat2(x, y) + 0.5) * invTexSize;
+            colorSum += readTexture(sourceTexture, samplePos) * weight;
+            weightSum += weight;
+        }
+    }
+
+    return colorSum / weightSum;
+}
+
+
+// Catmull-Rom reconstruction kernel.
+cfloat catmullRomKernel(cfloat x)
+{
+    x = abs(x);
+
+    if (x <= 1.0) {
+        return 1.0 - 2.0 * x * x + x * x * x;
+    }
+
+    if (x < 2.0) {
+        return 4.0 - 8.0 * x + 5.0 * x * x - x * x * x;
+    }
+
+    return 0.0;
+}
+
+
+// Bicubic interpolation using the Catmull-Rom kernel.
+cfloat4 sampleCatmullRom(ctex2 sourceTexture, cfloat2 texCoord, cfloat2 texSize)
+{
+    cfloat2 invTexSize = 1.0 / texSize;
+
+    // Convert normalized texture coordinates to pixel coordinates.
+    cfloat2 coord = texCoord * texSize;
+    cfloat2 base = floor(coord - 0.5);
+    cfloat2 fraction = coord - (base + 0.5);
+
+    cfloat4 colorSum = cfloat4(0.0);
+    cfloat weightSum = 0.0;
+
+    // Sample the 4x4 neighborhood.
+    for (cint y = -1; y <= 2; y++) {
+        for (cint x = -1; x <= 2; x++) {
+            cfloat weightX = catmullRomKernel(cfloat(x) - fraction.x);
+            cfloat weightY = catmullRomKernel(cfloat(y) - fraction.y);
+            cfloat weight = weightX * weightY;
+
+            cfloat2 samplePos = (base + cfloat2(x, y) + 0.5) * invTexSize;
+            colorSum += readTexture(sourceTexture, samplePos) * weight;
+            weightSum += weight;
+        }
+    }
+
+    return colorSum / weightSum;
+}
+
+
+void main()
+{
+    cfloat2 texCoord = vTexCoord;
+    cfloat2 texSize = params.SourceSize.xy;
+
+    // 
+    cfloat4 color = cfloat4(0.6, 0.8, 0.4, 1.0);
+    cfloat filterMode = params.uFilterPass1;
+
+    if (filterMode == -1.0) {
+        color = readTexture(Texture0, texCoord);
+    } else if (filterMode == 0.0) {
+        color = sampleBilinear(Texture0, texCoord, texSize);
+    } else if (filterMode == 1.0) {
+        color = sampleBicubic(Texture0, texCoord, texSize);
+    } else if (filterMode == 2.0) {
+        color = sampleMitchell(Texture0, texCoord, texSize);
+    } else if (filterMode == 3.0) {
+        color = sampleCatmullRom(Texture0, texCoord, texSize);
+    }
+
+    FragColor = color;
+}

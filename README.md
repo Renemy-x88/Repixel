@@ -4,8 +4,10 @@
   <!-- Замените путь на свой файл логотипа, например assets/logo.png -->
   <img src="assets/logo_repixel.png" alt="Repixel Logo">
 
-  <h1>Repixel</h1>
+  <!-- <h1>Repixel</h1> -->
+  <h1>  </h1>
   <p><strong>Алгоритм субпиксельной реконструкции для вывода ретрографики на современные дисплеи.</strong></p>
+  <h1>  </h1>
 
   <!-- Бейджи (при желании поменяйте версию, язык и лицензию) -->
   <img src="https://img.shields.io/badge/version-v1.0.0-brightgreen" alt="Version v1.0.0">
